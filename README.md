@@ -1,6 +1,7 @@
 # SafeCircle: Family/Group Real-Time Location & Safety App
 
 Minor project, B.Tech IT, ADGIPS (GGSIPU).
+Live demo: https://safecircle-delta.vercel.app
 Stack: **React + TypeScript + Supabase (Auth, PostgreSQL, Realtime) + Leaflet.js + Geolocation API + Battery Status API**
 
 ## Features (mapped to the synopsis objectives)
