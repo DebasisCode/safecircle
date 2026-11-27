@@ -6,7 +6,7 @@ let passed = 0;
 function test(name: string, fn: () => void) {
   fn();
   passed++;
-  console.log(`  ✔ ${name}`);
+  console.log(`  PASS ${name}`);
 }
 
 console.log('Safety logic tests');

@@ -36,14 +36,17 @@ function memberIcon(m: Member, isMe: boolean, sos: boolean, stale: boolean) {
 
 function popupHtml(m: Member, isMe: boolean, sos: boolean, zonesInside: string[]) {
   const l = m.location!;
-  const batt = l.battery_level == null ? 'unknown' : `${l.battery_level}%${l.charging ? ' ⚡' : ''}`;
+  const batt = l.battery_level == null ? 'Unknown' : `${l.battery_level}%${l.charging ? ' (charging)' : ''}`;
+  const low = l.battery_level != null && l.battery_level < 20;
   return `<div class="popup">
-    <b>${esc(m.name)}${isMe ? ' (you)' : ''}</b>${sos ? ' <span class="pill red">SOS</span>' : ''}<br/>
-    🕒 ${timeAgo(l.updated_at)}<br/>
-    🔋 ${batt}<br/>
-    🎯 ±${l.accuracy ?? '?'} m<br/>
-    📍 ${zonesInside.length ? esc(zonesInside.join(', ')) : 'Outside safe zones'}<br/>
-    <span class="muted small">${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}</span>
+    <div class="ph"><span>${esc(m.name)}${isMe ? ' (you)' : ''}</span>${sos ? '<span class="badge danger">SOS</span>' : ''}</div>
+    <table>
+      <tr><td>Last update</td><td>${timeAgo(l.updated_at)}</td></tr>
+      <tr><td>Battery</td><td${low ? ' style="color:#e03131"' : ''}>${batt}</td></tr>
+      <tr><td>Accuracy</td><td>&plusmn;${l.accuracy ?? '?'} m</td></tr>
+      <tr><td>Safe zone</td><td>${zonesInside.length ? esc(zonesInside.join(', ')) : 'Outside'}</td></tr>
+    </table>
+    <div class="coords">${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}</div>
   </div>`;
 }
 
@@ -60,6 +63,7 @@ export default function MapView({ members, geofences, activeSos, myId, focus, dr
   // init
   useEffect(() => {
     const map = L.map(elRef.current!, { zoomControl: true }).setView(DEFAULT_CENTER, 14);
+    // OpenStreetMap tiles: free, no API key required
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
@@ -77,9 +81,9 @@ export default function MapView({ members, geofences, activeSos, myId, focus, dr
     const layer = zonesLayerRef.current!;
     layer.clearLayers();
     for (const z of geofences) {
-      L.circle([z.lat, z.lng], { radius: z.radius_m, color: '#16a34a', weight: 2, fillColor: '#22c55e', fillOpacity: 0.12, interactive: false })
+      L.circle([z.lat, z.lng], { radius: z.radius_m, color: '#2b8a3e', weight: 2, fillColor: '#40c057', fillOpacity: 0.12, interactive: false })
         .addTo(layer)
-        .bindTooltip(`🟢 ${z.name} (${Math.round(z.radius_m)} m)`, { permanent: true, direction: 'center', className: 'zone-label' });
+        .bindTooltip(`${esc(z.name)} · ${Math.round(z.radius_m)} m`, { permanent: true, direction: 'center', className: 'zone-label' });
     }
   }, [geofences]);
 
@@ -126,7 +130,7 @@ export default function MapView({ members, geofences, activeSos, myId, focus, dr
     draftRef.current?.remove();
     draftRef.current = null;
     if (draftZone && mapRef.current) {
-      draftRef.current = L.circle([draftZone.lat, draftZone.lng], { radius: draftZone.radius_m, color: '#2563eb', dashArray: '6 6', fillOpacity: 0.1, interactive: false }).addTo(mapRef.current);
+      draftRef.current = L.circle([draftZone.lat, draftZone.lng], { radius: draftZone.radius_m, color: '#3355e0', dashArray: '6 6', fillOpacity: 0.1, interactive: false }).addTo(mapRef.current);
     }
   }, [draftZone]);
 

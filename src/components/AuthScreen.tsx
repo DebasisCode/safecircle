@@ -1,7 +1,15 @@
 import { useState, type FormEvent } from 'react';
+import { BatteryLow, Lock, Mail, MapPin, Radar, Siren, User, Users } from 'lucide-react';
 import { backend } from '../backend';
 import type { Profile } from '../types';
-import ModeBadge from './ModeBadge';
+import { Brand, ModeBadge } from './ui';
+
+const FEATURES = [
+  { icon: MapPin, title: 'Live locations', text: 'See every member on an interactive map in real time.' },
+  { icon: Radar, title: 'Safe zones', text: 'Automatic alerts when someone enters or leaves a zone.' },
+  { icon: Siren, title: 'One-tap SOS', text: 'Alert the whole circle with your exact location.' },
+  { icon: BatteryLow, title: 'Battery warnings', text: 'Know before a phone switches off.' },
+];
 
 export default function AuthScreen({ onAuth }: { onAuth: (u: Profile) => void }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -16,9 +24,7 @@ export default function AuthScreen({ onAuth }: { onAuth: (u: Profile) => void })
     setError('');
     setBusy(true);
     try {
-      const u = mode === 'login'
-        ? await backend.signIn(email, password)
-        : await backend.signUp(email, password, name);
+      const u = mode === 'login' ? await backend.signIn(email, password) : await backend.signUp(email, password, name);
       onAuth(u);
     } catch (err) {
       setError((err as Error).message);
@@ -29,42 +35,59 @@ export default function AuthScreen({ onAuth }: { onAuth: (u: Profile) => void })
 
   return (
     <div className="auth-page">
-      <div className="auth-hero">
-        <div className="logo-big">🛡️</div>
-        <h1>SafeCircle</h1>
-        <p>Real-time location sharing, safe-zone geofencing and SOS alerts for your family and trusted groups.</p>
-        <ul className="feature-list">
-          <li>📍 Live member locations on an interactive map</li>
-          <li>🟢 Safe zones with automatic entry / exit alerts</li>
-          <li>🚨 One-tap SOS to every member of your circle</li>
-          <li>🔋 Low-battery warnings before a phone goes dark</li>
-          <li>🔒 Private circles — only invited members can see you</li>
-        </ul>
-      </div>
-
-      <form className="card auth-card" onSubmit={submit}>
-        <div className="tabs">
-          <button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')}>Sign in</button>
-          <button type="button" className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')}>Create account</button>
+      <section className="auth-hero">
+        <Brand size={22} />
+        <h1>Know your family is safe, wherever they are.</h1>
+        <p className="lead">Private real-time location sharing for families and trusted groups, with geofenced safe zones, emergency SOS alerts and battery monitoring.</p>
+        <div className="feature-grid">
+          {FEATURES.map(f => (
+            <div key={f.title} className="feature">
+              <span className="feature-icon"><f.icon size={18} /></span>
+              <div><b>{f.title}</b><span>{f.text}</span></div>
+            </div>
+          ))}
         </div>
+        <div className="row" style={{ color: '#a7b2d1', fontSize: 12.5 }}>
+          <Users size={15} /> Only members you invite can see your location.
+        </div>
+      </section>
 
-        {mode === 'register' && (
-          <label>Full name
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Debasis" required />
-          </label>
-        )}
-        <label>Email
-          <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required autoComplete="email" />
-        </label>
-        <label>Password
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
-        </label>
+      <section className="auth-side">
+        <div className="card auth-card">
+          <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+          <p className="sub">{mode === 'login' ? 'Sign in to see your circle.' : 'It takes less than a minute.'}</p>
 
-        {error && <div className="error">{error}</div>}
-        <button className="btn primary block" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
-        <ModeBadge />
-      </form>
+          <div className="segmented">
+            <button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>Sign in</button>
+            <button type="button" className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>Create account</button>
+          </div>
+
+          <form onSubmit={submit}>
+            {mode === 'register' && (
+              <label className="field">Full name
+                <span className="input-icon"><User size={16} />
+                  <input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="Your name" required autoComplete="name" />
+                </span>
+              </label>
+            )}
+            <label className="field">Email
+              <span className="input-icon"><Mail size={16} />
+                <input className="input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required autoComplete="email" />
+              </span>
+            </label>
+            <label className="field">Password
+              <span className="input-icon"><Lock size={16} />
+                <input className="input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+              </span>
+            </label>
+
+            {error && <div className="notice error">{error}</div>}
+            <button className="btn primary block lg" disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
+          </form>
+          <div className="auth-foot"><ModeBadge /></div>
+        </div>
+      </section>
     </div>
   );
 }

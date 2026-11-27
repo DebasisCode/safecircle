@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { ChevronRight, LogOut, Plus, UserPlus, Users } from 'lucide-react';
 import { backend } from '../backend';
 import type { Group, Profile } from '../types';
-import ModeBadge from './ModeBadge';
+import { Avatar, Brand, ModeBadge } from './ui';
 
 interface Props { user: Profile; onSelect: (groupId: string) => void; onLogout: () => void }
 
@@ -29,42 +30,56 @@ export default function GroupScreen({ user, onSelect, onLogout }: Props) {
   return (
     <div className="group-page">
       <header className="topbar">
-        <div className="brand">🛡️ SafeCircle</div>
+        <Brand />
         <div className="spacer" />
-        <span className="user-chip"><span className="dot" style={{ background: user.color }} />{user.name}</span>
-        <button className="btn ghost" onClick={onLogout}>Sign out</button>
+        <span className="user-chip"><Avatar name={user.name} color={user.color} size="sm" /><span className="name">{user.name}</span></span>
+        <button className="icon-btn" onClick={onLogout} title="Sign out"><LogOut size={17} /></button>
       </header>
 
       <main className="group-main">
-        <h2>Your circles</h2>
-        <p className="muted">A circle is a private group (family, friends, travel group). Only members can see each other’s location.</p>
+        <h1 className="page-title">Your circles</h1>
+        <p className="muted" style={{ margin: 0 }}>A circle is a private group such as your family or a travel group. Only its members can see each other.</p>
 
         <div className="group-list">
           {groups === null && <div className="spinner" />}
-          {groups?.length === 0 && <div className="empty">You are not in any circle yet. Create one or join with an invite code.</div>}
+          {groups?.length === 0 && (
+            <div className="card empty">
+              <span className="empty-icon"><Users size={20} /></span>
+              You are not in any circle yet. Create one, or join with an invite code from a family member.
+            </div>
+          )}
           {groups?.map(g => (
             <button key={g.id} className="card group-item" onClick={() => onSelect(g.id)}>
-              <div className="group-icon">👨‍👩‍👧</div>
-              <div><div className="group-name">{g.name}</div><div className="muted small">Invite code: <b>{g.invite_code}</b></div></div>
-              <span className="chev">›</span>
+              <span className="group-icon"><Users size={22} /></span>
+              <div className="grow">
+                <div className="group-name">{g.name}</div>
+                <div className="muted small">Invite code <span className="mono" style={{ fontWeight: 700, letterSpacing: 1.5 }}>{g.invite_code}</span></div>
+              </div>
+              <ChevronRight size={20} className="muted" />
             </button>
           ))}
         </div>
 
         <div className="two-col">
           <form className="card" onSubmit={create}>
-            <h3>Create a new circle</h3>
-            <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. Chattaraj Family" required />
+            <div className="card-head">
+              <span className="ic"><Plus size={18} /></span>
+              <div><h3>Create a circle</h3><p>You become its admin and get an invite code.</p></div>
+            </div>
+            <input className="input" value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. Sharma Family" required />
             <button className="btn primary block" disabled={busy}>Create circle</button>
           </form>
           <form className="card" onSubmit={join}>
-            <h3>Join with invite code</h3>
-            <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="6-character code" maxLength={6} required className="code-input" />
+            <div className="card-head">
+              <span className="ic"><UserPlus size={18} /></span>
+              <div><h3>Join a circle</h3><p>Enter the 6-character code you were given.</p></div>
+            </div>
+            <input className="input code-input" value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ABC123" maxLength={6} required />
             <button className="btn block" disabled={busy}>Join circle</button>
           </form>
         </div>
-        {error && <div className="error">{error}</div>}
-        <ModeBadge />
+        {error && <div className="notice error" style={{ marginTop: 16 }}>{error}</div>}
+        <div style={{ marginTop: 20 }}><ModeBadge /></div>
       </main>
     </div>
   );
