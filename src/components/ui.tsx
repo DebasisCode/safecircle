@@ -1,13 +1,14 @@
 // Small shared UI building blocks.
-import { Battery, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Cloud, HardDrive, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { AlertTriangle, Battery, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Cloud, HardDrive, ShieldCheck } from 'lucide-react';
 import { backend } from '../backend';
 import { LOW_BATTERY_THRESHOLD } from '../lib/geo';
 
-export function Brand({ size = 18 }: { size?: number }) {
+export function Brand({ size = 18, compact = false }: { size?: number; compact?: boolean }) {
   return (
     <span className="brand">
       <span className="brand-mark"><ShieldCheck size={size} strokeWidth={2.2} /></span>
-      SafeCircle
+      <span className={compact ? 'hide-sm' : ''}>SafeCircle</span>
     </span>
   );
 }
@@ -32,6 +33,39 @@ export function BatteryInfo({ level, charging, size = 14 }: { level: number | nu
     <span className={low ? 'text-danger' : ''} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       <Icon size={size} /> {level}%{charging ? ' charging' : ''}
     </span>
+  );
+}
+
+export function Modal({ onClose, children, label }: { onClose: () => void; children: ReactNode; label: string }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={label} onClick={e => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export interface ConfirmOptions { title: string; message: ReactNode; confirmLabel: string; danger?: boolean; onConfirm: () => void }
+
+export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm, onCancel }: ConfirmOptions & { onCancel: () => void }) {
+  return (
+    <Modal onClose={onCancel} label={title}>
+      <span className={`m-icon ${danger ? 'danger' : ''}`}><AlertTriangle size={26} /></span>
+      <h2>{title}</h2>
+      <p>{message}</p>
+      <div className="actions">
+        <button className="btn lg" onClick={onCancel}>Cancel</button>
+        <button className={`btn lg ${danger ? 'danger' : 'primary'}`} onClick={() => { onConfirm(); onCancel(); }} autoFocus>{confirmLabel}</button>
+      </div>
+    </Modal>
   );
 }
 

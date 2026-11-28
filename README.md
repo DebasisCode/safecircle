@@ -72,7 +72,9 @@ tests/schema.test.mjs      Database tests: schema, RLS security rules, trigger (
 
 ## Maps
 
-The map uses Leaflet.js with OpenStreetMap tiles. Both are free and need no API key or account. Only an internet connection is needed to load the map tiles.
+The map uses Leaflet.js with OpenStreetMap data, styled with the free CARTO basemaps (Voyager in light mode, Dark Matter in dark mode). None of these needs an API key or account. Only an internet connection is needed to load the map tiles.
+
+The interface follows the device's light or dark theme automatically and works on phones: the map stays on top and the panel below works as a bottom sheet (tap the handle to expand it).
 
 ## Database design
 

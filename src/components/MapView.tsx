@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import type { AlertRecord, Geofence, Member } from '../types';
-import { timeAgo } from '../lib/geo';
+import { formatDistance, LOW_BATTERY_THRESHOLD, timeAgo } from '../lib/geo';
 
 export interface FocusTarget { lat: number; lng: number; ts: number }
 export interface DraftZone { lat: number; lng: number; radius_m: number }
@@ -25,24 +25,45 @@ const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map(s
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 function memberIcon(m: Member, isMe: boolean, sos: boolean, stale: boolean) {
+  const low = m.location?.battery_level != null && m.location.battery_level < LOW_BATTERY_THRESHOLD;
   return L.divIcon({
     className: '',
-    iconSize: [40, 40],
-    iconAnchor: [20, 20],
-    popupAnchor: [0, -20],
-    html: `<div class="marker ${sos ? 'sos' : ''} ${stale ? 'stale' : ''} ${isMe ? 'me' : ''}" style="--c:${m.color}">${esc(initials(m.name))}</div>`,
+    iconSize: [44, 52],
+    iconAnchor: [22, 52],
+    popupAnchor: [0, -50],
+    tooltipAnchor: [0, -54],
+    html: `<div class="pin ${sos ? 'sos' : ''} ${stale ? 'stale' : ''} ${isMe ? 'me' : ''}">`
+      + `<div class="marker" style="--c:${m.color}">${esc(initials(m.name))}</div>`
+      + (low && !sos ? '<span class="m-badge" title="Low battery">!</span>' : '')
+      + '</div>',
   });
 }
+
+// Label pinned to the top edge of a zone so it never covers the members inside it.
+function zoneTag(z: Geofence) {
+  const north: L.LatLngTuple = [z.lat + z.radius_m / 111_320, z.lng];
+  return L.marker(north, {
+    interactive: false,
+    keyboard: false,
+    icon: L.divIcon({ className: 'zone-tag', iconSize: [0, 0], html: `<span><i></i>${esc(z.name)} · ${formatDistance(z.radius_m)}</span>` }),
+  });
+}
+
+const TILES = {
+  light: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+  dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+};
+const darkQuery = () => window.matchMedia('(prefers-color-scheme: dark)');
 
 function popupHtml(m: Member, isMe: boolean, sos: boolean, zonesInside: string[]) {
   const l = m.location!;
   const batt = l.battery_level == null ? 'Unknown' : `${l.battery_level}%${l.charging ? ' (charging)' : ''}`;
-  const low = l.battery_level != null && l.battery_level < 20;
+  const low = l.battery_level != null && l.battery_level < LOW_BATTERY_THRESHOLD;
   return `<div class="popup">
-    <div class="ph"><span>${esc(m.name)}${isMe ? ' (you)' : ''}</span>${sos ? '<span class="badge danger">SOS</span>' : ''}</div>
+    <div class="ph"><span class="dot" style="background:${m.color}"></span><span>${esc(m.name)}${isMe ? ' (you)' : ''}</span>${sos ? '<span class="badge danger">SOS</span>' : ''}</div>
     <table>
       <tr><td>Last update</td><td>${timeAgo(l.updated_at)}</td></tr>
-      <tr><td>Battery</td><td${low ? ' style="color:#e03131"' : ''}>${batt}</td></tr>
+      <tr><td>Battery</td><td${low ? ' class="danger"' : ''}>${batt}</td></tr>
       <tr><td>Accuracy</td><td>&plusmn;${l.accuracy ?? '?'} m</td></tr>
       <tr><td>Safe zone</td><td>${zonesInside.length ? esc(zonesInside.join(', ')) : 'Outside'}</td></tr>
     </table>
@@ -63,17 +84,22 @@ export default function MapView({ members, geofences, activeSos, myId, focus, dr
   // init
   useEffect(() => {
     const map = L.map(elRef.current!, { zoomControl: true }).setView(DEFAULT_CENTER, 14);
-    // OpenStreetMap tiles: free, no API key required
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
+    // OpenStreetMap data with CARTO basemap styling: free, no API key required.
+    // The style follows the system light/dark theme.
+    const mq = darkQuery();
+    const tiles = L.tileLayer(mq.matches ? TILES.dark : TILES.light, {
+      maxZoom: 20,
+      subdomains: 'abcd',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
     }).addTo(map);
+    const onTheme = (e: MediaQueryListEvent) => tiles.setUrl(e.matches ? TILES.dark : TILES.light);
+    mq.addEventListener('change', onTheme);
     zonesLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', e => clickRef.current(e.latlng.lat, e.latlng.lng));
     mapRef.current = map;
     const ro = new ResizeObserver(() => map.invalidateSize());
     ro.observe(elRef.current!);
-    return () => { ro.disconnect(); map.remove(); mapRef.current = null; markersRef.current.clear(); fittedRef.current = false; };
+    return () => { mq.removeEventListener('change', onTheme); ro.disconnect(); map.remove(); mapRef.current = null; markersRef.current.clear(); fittedRef.current = false; };
   }, []);
 
   // safe zones
@@ -81,9 +107,9 @@ export default function MapView({ members, geofences, activeSos, myId, focus, dr
     const layer = zonesLayerRef.current!;
     layer.clearLayers();
     for (const z of geofences) {
-      L.circle([z.lat, z.lng], { radius: z.radius_m, color: '#2b8a3e', weight: 2, fillColor: '#40c057', fillOpacity: 0.12, interactive: false })
-        .addTo(layer)
-        .bindTooltip(`${esc(z.name)} · ${Math.round(z.radius_m)} m`, { permanent: true, direction: 'center', className: 'zone-label' });
+      L.circle([z.lat, z.lng], { radius: z.radius_m, color: '#2f9e44', weight: 2, dashArray: '2 6', lineCap: 'round', fillColor: '#40c057', fillOpacity: 0.1, interactive: false })
+        .addTo(layer);
+      zoneTag(z).addTo(layer);
     }
   }, [geofences]);
 
@@ -102,13 +128,15 @@ export default function MapView({ members, geofences, activeSos, myId, focus, dr
       const ll: L.LatLngTuple = [m.location.lat, m.location.lng];
       let mk = markersRef.current.get(m.user_id);
       if (!mk) {
-        mk = L.marker(ll, { zIndexOffset: isMe ? 500 : 0 }).addTo(map).bindPopup('');
+        mk = L.marker(ll, { zIndexOffset: isMe ? 500 : 0, riseOnHover: true }).addTo(map).bindPopup('')
+          .bindTooltip('', { direction: 'top', className: 'name-tip' });
         markersRef.current.set(m.user_id, mk);
       }
       mk.setLatLng(ll);
       mk.setIcon(memberIcon(m, isMe, sos, stale));
       mk.setZIndexOffset(sos ? 1000 : isMe ? 500 : 0);
       mk.setPopupContent(popupHtml(m, isMe, sos, inside));
+      mk.setTooltipContent(esc(m.name) + (isMe ? ' (you)' : ''));
     }
     for (const [id, mk] of markersRef.current) {
       if (!seen.has(id)) { mk.remove(); markersRef.current.delete(id); }
@@ -130,7 +158,7 @@ export default function MapView({ members, geofences, activeSos, myId, focus, dr
     draftRef.current?.remove();
     draftRef.current = null;
     if (draftZone && mapRef.current) {
-      draftRef.current = L.circle([draftZone.lat, draftZone.lng], { radius: draftZone.radius_m, color: '#3355e0', dashArray: '6 6', fillOpacity: 0.1, interactive: false }).addTo(mapRef.current);
+      draftRef.current = L.circle([draftZone.lat, draftZone.lng], { radius: draftZone.radius_m, color: '#3355e0', weight: 2, dashArray: '6 6', fillColor: '#5b7cff', fillOpacity: 0.12, interactive: false }).addTo(mapRef.current);
     }
   }, [draftZone]);
 

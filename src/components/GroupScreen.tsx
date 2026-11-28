@@ -50,12 +50,12 @@ export default function GroupScreen({ user, onSelect, onLogout }: Props) {
           )}
           {groups?.map(g => (
             <button key={g.id} className="card group-item" onClick={() => onSelect(g.id)}>
-              <span className="group-icon"><Users size={22} /></span>
+              <span className="group-icon">{g.name.trim().charAt(0).toUpperCase() || <Users size={22} />}</span>
               <div className="grow">
                 <div className="group-name">{g.name}</div>
                 <div className="muted small">Invite code <span className="mono" style={{ fontWeight: 700, letterSpacing: 1.5 }}>{g.invite_code}</span></div>
               </div>
-              <ChevronRight size={20} className="muted" />
+              <ChevronRight size={20} className="chev" />
             </button>
           ))}
         </div>

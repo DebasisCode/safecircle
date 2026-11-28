@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { BatteryLow, Lock, Mail, MapPin, Radar, Siren, User, Users } from 'lucide-react';
+import { BatteryLow, Eye, EyeOff, Lock, Mail, MapPin, Radar, Siren, User, Users } from 'lucide-react';
 import { backend } from '../backend';
 import type { Profile } from '../types';
 import { Brand, ModeBadge } from './ui';
@@ -18,6 +18,7 @@ export default function AuthScreen({ onAuth }: { onAuth: (u: Profile) => void })
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPw, setShowPw] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -37,7 +38,7 @@ export default function AuthScreen({ onAuth }: { onAuth: (u: Profile) => void })
     <div className="auth-page">
       <section className="auth-hero">
         <Brand size={22} />
-        <h1>Know your family is safe, wherever they are.</h1>
+        <h1>Know your family is safe, <em>wherever they are.</em></h1>
         <p className="lead">Private real-time location sharing for families and trusted groups, with geofenced safe zones, emergency SOS alerts and battery monitoring.</p>
         <div className="feature-grid">
           {FEATURES.map(f => (
@@ -47,7 +48,7 @@ export default function AuthScreen({ onAuth }: { onAuth: (u: Profile) => void })
             </div>
           ))}
         </div>
-        <div className="row" style={{ color: '#a7b2d1', fontSize: 12.5 }}>
+        <div className="trust-line">
           <Users size={15} /> Only members you invite can see your location.
         </div>
       </section>
@@ -77,8 +78,12 @@ export default function AuthScreen({ onAuth }: { onAuth: (u: Profile) => void })
             </label>
             <label className="field">Password
               <span className="input-icon"><Lock size={16} />
-                <input className="input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6}
+                <input className="input has-action" type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" required minLength={6}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+                <button type="button" className="icon-btn pw-toggle" onClick={() => setShowPw(v => !v)}
+                  aria-label={showPw ? 'Hide password' : 'Show password'} title={showPw ? 'Hide password' : 'Show password'}>
+                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
               </span>
             </label>
 
