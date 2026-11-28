@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  Bell, Check, ChevronDown, Clock, Copy, Crosshair, LocateFixed, LogIn, LogOut, MapPin, MousePointerClick,
-  Navigation, Plus, Radar, Satellite, ShieldCheck, Siren, Trash, Users, BatteryLow, X, type LucideIcon,
+  Bell, BellRing, Check, ChevronDown, Clock, Copy, Crosshair, LocateFixed, LogIn, LogOut, MapPin, MousePointerClick,
+  Navigation, Pause, Plus, Radar, Satellite, Share2, ShieldCheck, Siren, Trash, UserPlus, Users, BatteryLow, X, type LucideIcon,
 } from 'lucide-react';
 import { backend } from '../backend';
 import type { AlertRecord, AlertType, GroupSnapshot, Profile } from '../types';
 import { distanceMeters, formatDistance, timeAgo } from '../lib/geo';
 import { useLocationTracker } from '../hooks/useLocationTracker';
 import MapView, { type DraftZone, type FocusTarget } from './MapView';
-import { Avatar, BatteryInfo, Brand, ModeBadge } from './ui';
+import { Avatar, BatteryInfo, Brand, ConfirmDialog, Modal, ModeBadge, type ConfirmOptions } from './ui';
 
 interface Props { user: Profile; groupId: string; onSwitchGroup: () => void; onLogout: () => void }
 type Tab = 'members' | 'zones' | 'alerts';
@@ -18,6 +18,16 @@ const ALERT_ICON: Record<AlertType, LucideIcon> = { sos: Siren, enter: LogIn, ex
 const ALERT_LABEL: Record<AlertType, string> = { sos: 'SOS alert', enter: 'Entered safe zone', exit: 'Left safe zone', low_battery: 'Low battery' };
 const ONLINE_MS = 2 * 60_000;
 const SOS_COUNTDOWN = 5;
+const isSmall = () => window.matchMedia('(max-width: 900px)').matches;
+
+function dayLabel(iso: string) {
+  const d = new Date(iso); const today = new Date();
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(today) - start(d)) / 86_400_000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+}
 
 function AlertIcon({ type, size = 17 }: { type: AlertType; size?: number }) {
   const Icon = ALERT_ICON[type];
@@ -48,6 +58,10 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
   const [draftName, setDraftName] = useState('');
   const [sosCount, setSosCount] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [confirmOpts, setConfirmOpts] = useState<ConfirmOptions | null>(null);
+  const [deviceOpen, setDeviceOpen] = useState(() => !isSmall());
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(
     'Notification' in window ? Notification.permission : 'unsupported');
   const [, setTick] = useState(0);
@@ -112,7 +126,8 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
   const zonesFor = (lat: number, lng: number) =>
     geofences.filter(z => distanceMeters(z.lat, z.lng, lat, lng) <= z.radius_m).map(z => z.name);
   const myZones = myPos ? zonesFor(myPos.lat, myPos.lng) : [];
-  const fly = (lat: number, lng: number) => setFocus({ lat, lng, ts: Date.now() });
+  const fly = (lat: number, lng: number) => { setFocus({ lat, lng, ts: Date.now() }); if (isSmall()) setSheetOpen(false); };
+  const dismissToast = (id: string) => setToasts(ts => ts.filter(t => t.id !== id));
 
   // ---- map clicks -----------------------------------------------------
   const onMapClick = (lat: number, lng: number) => {
@@ -151,11 +166,29 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
     try { await navigator.clipboard.writeText(snap.group.invite_code); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
   };
 
-  const leave = () => {
-    if (confirm(`Leave the circle "${snap?.group.name}"? Members will no longer see your location.`)) {
-      act(async () => { await backend.leaveGroup(groupId); onSwitchGroup(); });
-    }
+  const canShare = typeof navigator.share === 'function';
+  const shareCode = async () => {
+    if (!snap) return;
+    try {
+      await navigator.share({ title: 'Join my SafeCircle', text: `Join "${snap.group.name}" on SafeCircle with invite code ${snap.group.invite_code}`, url: window.location.origin });
+    } catch { /* cancelled */ }
   };
+
+  const leave = () => setConfirmOpts({
+    title: 'Leave this circle?',
+    message: <>You will leave <b>{snap?.group.name}</b> and its members will no longer see your location.</>,
+    confirmLabel: 'Leave circle',
+    danger: true,
+    onConfirm: () => act(async () => { await backend.leaveGroup(groupId); onSwitchGroup(); }),
+  });
+
+  const deleteZone = (id: string, name: string) => setConfirmOpts({
+    title: 'Delete safe zone?',
+    message: <>Alerts for <b>{name}</b> will stop. This cannot be undone.</>,
+    confirmLabel: 'Delete zone',
+    danger: true,
+    onConfirm: () => act(() => backend.deleteGeofence(id)),
+  });
 
   if (!snap) {
     return (
@@ -168,20 +201,24 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
   return (
     <div className="dash">
       <header className="topbar">
-        <Brand />
-        <span className="divider" />
+        <Brand compact />
+        <span className="divider hide-sm" />
         <button className="circle-switch" onClick={onSwitchGroup} title="Switch circle">
-          <Users size={18} className="muted" />
-          <span><span className="label">Circle</span>{snap.group.name}</span>
+          <Users size={18} className="muted hide-sm" />
+          <span className="grow"><span className="label">Circle</span><span className="gname">{snap.group.name}</span></span>
           <ChevronDown size={15} className="muted" />
         </button>
-        <button className="invite-chip" onClick={copyCode} title="Copy the invite code and share it with family members">
-          Invite code <b>{snap.group.invite_code}</b> {copied ? <Check size={14} /> : <Copy size={14} />}
+        <button className="invite-chip hide-sm" onClick={() => setInviteOpen(true)} title="Show the invite code to share with family members">
+          <UserPlus size={14} /> Invite code <b>{snap.group.invite_code}</b>
         </button>
         <div className="spacer" />
-        {notifPerm === 'default' && <button className="btn ghost sm" onClick={askNotif}><Bell size={15} /> Enable notifications</button>}
-        <span className="user-chip"><Avatar name={user.name} color={user.color} size="sm" /><span className="name">{user.name}</span></span>
-        <button className="icon-btn" onClick={onLogout} title="Sign out"><LogOut size={17} /></button>
+        <button className="icon-btn only-sm" onClick={() => setInviteOpen(true)} title="Invite members" aria-label="Invite members"><UserPlus size={18} /></button>
+        {notifPerm === 'default' && <>
+          <button className="btn ghost sm hide-sm" onClick={askNotif}><Bell size={15} /> Enable notifications</button>
+          <button className="icon-btn only-sm" onClick={askNotif} title="Enable notifications" aria-label="Enable notifications"><BellRing size={18} /></button>
+        </>}
+        <span className="user-chip" title={user.name}><Avatar name={user.name} color={user.color} size="sm" /><span className="name hide-sm">{user.name}</span></span>
+        <button className="icon-btn" onClick={onLogout} title="Sign out" aria-label="Sign out"><LogOut size={17} /></button>
       </header>
 
       {activeSos.length > 0 && (
@@ -190,28 +227,43 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
             <div key={a.id} className="sos-row">
               <Siren size={20} />
               <b>{a.user_id === user.id ? 'You sent an SOS alert' : `${nameOf(a.user_id)} needs help`}</b>
-              <span className="sos-meta">{timeAgo(a.created_at)}{a.lat != null ? ` · ${a.lat.toFixed(5)}, ${a.lng!.toFixed(5)}` : ' · location unavailable'}</span>
-              <div className="spacer" />
-              {a.lat != null && <button className="btn sm on-danger" onClick={() => fly(a.lat!, a.lng!)}><Crosshair size={14} /> Locate</button>}
-              {a.lat != null && <a className="btn sm on-danger" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lng}`}><Navigation size={14} /> Directions</a>}
-              <button className="btn sm on-danger" onClick={() => act(() => backend.resolveAlert(a.id))}><ShieldCheck size={14} /> Mark safe</button>
+              <span className="sos-meta">{timeAgo(a.created_at)}{a.lat != null ? <span className="hide-sm">{` · ${a.lat.toFixed(5)}, ${a.lng!.toFixed(5)}`}</span> : ' · location unavailable'}</span>
+              <div className="sos-actions">
+                {a.lat != null && <button className="btn sm on-danger" onClick={() => fly(a.lat!, a.lng!)}><Crosshair size={14} /> Locate</button>}
+                {a.lat != null && <a className="btn sm on-danger" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lng}`}><Navigation size={14} /> Directions</a>}
+                <button className="btn sm on-danger" onClick={() => act(() => backend.resolveAlert(a.id))}><ShieldCheck size={14} /> Mark safe</button>
+              </div>
             </div>
           ))}
         </div>
       )}
 
-      <div className="dash-body">
+      <div className={`dash-body ${sheetOpen ? 'sheet-open' : ''}`}>
         <aside className="sidebar">
+          <button className="sheet-handle" onClick={() => setSheetOpen(o => !o)} aria-label={sheetOpen ? 'Shrink panel' : 'Expand panel'}><span /></button>
           {/* My device */}
           <section className="sidebar-section">
-            <div className="row between">
-              <span className="section-title">My device</span>
+            <div className="device-head">
+              <button className={`collapse-btn ${deviceOpen ? 'open' : ''}`} onClick={() => setDeviceOpen(o => !o)} aria-expanded={deviceOpen}>
+                <span className="section-title">My device</span><ChevronDown size={15} />
+              </button>
+              <div className="spacer" />
               <label className="toggle" title="Pause or resume sharing your location">
                 <input type="checkbox" checked={tracker.sharing} onChange={e => tracker.setSharing(e.target.checked)} />
                 <span className="track" />
                 {tracker.sharing ? 'Sharing location' : 'Sharing paused'}
               </label>
             </div>
+            {!deviceOpen && (
+              <div className="device-summary">
+                <span className={`chip ${tracker.sharing && myPos ? 'ok' : 'off'}`}>
+                  {!tracker.sharing ? <><Pause size={12} /> Paused</> : <><MapPin size={12} /> {tracker.source === 'gps' ? (myPos ? 'GPS' : 'No GPS fix') : 'Simulated'}</>}
+                </span>
+                {tracker.battery.level != null && <span className="chip"><BatteryInfo level={tracker.battery.level} charging={tracker.battery.charging} size={13} /></span>}
+                <span className={`chip ${myZones.length ? 'ok' : ''}`}><Radar size={12} /> {myZones.length ? myZones.join(', ') : 'No safe zone'}</span>
+              </div>
+            )}
+            {deviceOpen && <>
             <div className="segmented" style={{ marginTop: 10 }}>
               <button className={tracker.source === 'gps' ? 'active' : ''} onClick={() => tracker.switchSource('gps')}><Satellite size={14} /> Real GPS</button>
               <button className={tracker.source === 'simulated' ? 'active' : ''}
@@ -231,16 +283,18 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
               <div className="sim-panel">
                 <div className="row"><MousePointerClick size={14} /> Click the map to move. Drag to change battery.</div>
                 <label className="row" style={{ gap: 10 }}>
-                  <span style={{ width: 92 }}>Battery {tracker.battery.level}%</span>
+                  <span className="batt-label">Battery {tracker.battery.level}%</span>
                   <input type="range" min={1} max={100} value={tracker.battery.level ?? 80} onChange={e => tracker.setSimulatedBattery(Number(e.target.value))} />
                 </label>
               </div>
             )}
+            </>}
+            {tracker.gpsError && !deviceOpen && <div className="notice warn" style={{ marginTop: 10 }}>{tracker.gpsError}</div>}
             {tracker.sendError && <div className="notice error" style={{ marginTop: 10 }}>{tracker.sendError}</div>}
           </section>
 
           <div className="sidebar-section" style={{ paddingBottom: 12 }}>
-            <div className="segmented">
+            <div className="segmented" role="tablist">
               <button className={tab === 'members' ? 'active' : ''} onClick={() => setTab('members')}>Members <span className="count">{members.length}</span></button>
               <button className={tab === 'zones' ? 'active' : ''} onClick={() => setTab('zones')}>Safe zones <span className="count">{geofences.length}</span></button>
               <button className={tab === 'alerts' ? 'active' : ''} onClick={() => setTab('alerts')}>Alerts {activeSos.length > 0 ? <span className="count alert">{activeSos.length}</span> : <span className="count">{alerts.length}</span>}</button>
@@ -248,14 +302,14 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
           </div>
 
           <div className="sidebar-scroll">
-            {tab === 'members' && members.map(m => {
+            {tab === 'members' && [...members].sort((a, b) => Number(b.user_id === user.id) - Number(a.user_id === user.id)).map(m => {
               const l = m.location;
               const isMe = m.user_id === user.id;
               const sos = activeSos.some(a => a.user_id === m.user_id);
               const online = !!l && Date.now() - new Date(l.updated_at).getTime() < ONLINE_MS;
               const inside = l ? zonesFor(l.lat, l.lng) : [];
               return (
-                <button key={m.user_id} className={`list-item ${sos ? 'is-sos' : ''}`} disabled={!l} onClick={() => l && fly(l.lat, l.lng)}>
+                <button key={m.user_id} className={`list-item ${sos ? 'is-sos' : ''} ${isMe ? 'is-me' : ''}`} disabled={!l} onClick={() => l && fly(l.lat, l.lng)}>
                   <Avatar name={m.name} color={m.color} presence={sos ? 'sos' : online ? 'online' : 'offline'} />
                   <div className="grow">
                     <div className="title">
@@ -276,6 +330,14 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
               );
             })}
 
+            {tab === 'members' && members.length === 1 && (
+              <div className="empty">
+                <span className="empty-icon"><UserPlus size={20} /></span>
+                Only you are here so far. Invite family members with the circle's code.
+                <button className="btn primary sm" onClick={() => setInviteOpen(true)}><UserPlus size={14} /> Invite members</button>
+              </div>
+            )}
+
             {tab === 'zones' && <>
               {!placing && <button className="btn primary block" onClick={() => { setPlacing(true); setDraft(null); }}><Plus size={16} /> Add safe zone</button>}
               {placing && (
@@ -287,7 +349,7 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
                       onChange={e => setDraft(d => d ? { ...d, radius_m: Number(e.target.value) } : d)} disabled={!draft} />
                   </label>
                   {!draft && (
-                    <div className="small" style={{ color: '#2a3f9e' }}>
+                    <div className="hint">
                       Click on the map to place the centre
                       {myPos && <>, or <button type="button" className="link-btn" onClick={() => setDraft({ lat: myPos.lat, lng: myPos.lng, radius_m: 200 })}>use my current location</button></>}.
                     </div>
@@ -307,7 +369,7 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
                       <div className="title">{z.name}</div>
                       <div className="meta"><span>Radius {formatDistance(z.radius_m)}</span><span>{inside.length ? `Inside: ${inside.map(m => m.name).join(', ')}` : 'Nobody inside'}</span></div>
                     </div>
-                    <button className="icon-btn danger" title="Delete zone" onClick={e => { e.stopPropagation(); if (confirm(`Delete safe zone "${z.name}"?`)) act(() => backend.deleteGeofence(z.id)); }}><Trash size={16} /></button>
+                    <button className="icon-btn danger" title="Delete zone" aria-label={`Delete ${z.name}`} onClick={e => { e.stopPropagation(); deleteZone(z.id, z.name); }}><Trash size={16} /></button>
                   </div>
                 );
               })}
@@ -317,18 +379,23 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
               {alerts.length === 0 && (
                 <div className="empty"><span className="empty-icon"><Bell size={20} /></span>No alerts yet. Safe-zone entries and exits, SOS alerts and low-battery warnings will appear here.</div>
               )}
-              {alerts.map(a => (
-                <div key={a.id} className={`list-item clickable ${a.type === 'sos' && !a.resolved ? 'is-sos' : ''} ${a.resolved ? 'resolved' : ''}`}
+              {alerts.map((a, i) => (
+                <div key={a.id} style={{ display: 'contents' }}>
+                {(i === 0 || dayLabel(alerts[i - 1].created_at) !== dayLabel(a.created_at)) && <div className="group-label">{dayLabel(a.created_at)}</div>}
+                <div className={`list-item clickable ${a.type === 'sos' && !a.resolved ? 'is-sos' : ''} ${a.resolved ? 'resolved' : ''}`}
                   onClick={() => a.lat != null && fly(a.lat, a.lng!)}>
                   <AlertIcon type={a.type} />
                   <div className="grow">
                     <div className="title">{a.message}</div>
                     <div className="meta">
                       <span>{ALERT_LABEL[a.type]}</span>
-                      <span>{new Date(a.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                      <span title={new Date(a.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}>
+                        {new Date(a.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                      </span>
                       {a.type === 'sos' && (a.resolved ? <span className="badge success">Resolved</span> : <span className="badge danger">Active</span>)}
                     </div>
                   </div>
+                </div>
                 </div>
               ))}
             </>}
@@ -343,38 +410,62 @@ export default function Dashboard({ user, groupId, onSwitchGroup, onLogout }: Pr
         <main className="map-area">
           <MapView members={members} geofences={geofences} activeSos={activeSos} myId={user.id}
             focus={focus} draftZone={draft} clickHint={clickHint} onMapClick={onMapClick} />
-          {myPos && <button className="map-fab" style={{ bottom: 132 }} title="Centre on me" onClick={() => fly(myPos.lat, myPos.lng)}><LocateFixed size={20} /></button>}
-          <button className="sos-fab" onClick={() => setSosCount(SOS_COUNTDOWN)} title="Send an emergency alert to everyone in this circle">
+          {myPos && <button className="map-fab" title="Centre on me" aria-label="Centre on me" onClick={() => fly(myPos.lat, myPos.lng)}><LocateFixed size={20} /></button>}
+          <button className="sos-fab" onClick={() => setSosCount(SOS_COUNTDOWN)} title="Send an emergency alert to everyone in this circle" aria-label="Send SOS emergency alert">
             SOS<small>EMERGENCY</small>
           </button>
+          <div className="toasts">
+            {toasts.map(t => (
+              <div key={t.id} role="status" className={`toast ${t.alert.type === 'sos' ? 'sos' : ''}`}
+                onClick={() => { if (t.alert.lat != null) fly(t.alert.lat, t.alert.lng!); dismissToast(t.id); }}>
+                <AlertIcon type={t.alert.type} />
+                <div className="grow"><div className="t-title">{ALERT_LABEL[t.alert.type]}</div><div className="t-body">{t.alert.message}</div></div>
+                <button className="icon-btn t-close" aria-label="Dismiss" onClick={e => { e.stopPropagation(); dismissToast(t.id); }}><X size={14} /></button>
+                <span className="t-bar" style={{ animationDuration: t.alert.type === 'sos' ? '15s' : '7s' }} />
+              </div>
+            ))}
+          </div>
         </main>
       </div>
 
       {error && <div className="notice error error-toast" onClick={() => setError('')}>{error}</div>}
 
-      <div className="toasts">
-        {toasts.map(t => (
-          <div key={t.id} className={`toast ${t.alert.type === 'sos' ? 'sos' : ''}`}
-            onClick={() => { if (t.alert.lat != null) fly(t.alert.lat, t.alert.lng!); setToasts(ts => ts.filter(x => x.id !== t.id)); }}>
-            <AlertIcon type={t.alert.type} />
-            <div><div className="t-title">{ALERT_LABEL[t.alert.type]}</div><div className="t-body">{t.alert.message}</div></div>
-          </div>
-        ))}
-      </div>
 
       {sosCount !== null && (
-        <div className="modal-backdrop" onClick={() => setSosCount(null)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <div className="countdown">{sosCount}</div>
+        <Modal onClose={() => setSosCount(null)} label="Sending SOS alert">
+            <div className="countdown">
+              <svg viewBox="0 0 96 96" aria-hidden="true">
+                <circle className="bg" cx="48" cy="48" r="42" />
+                <circle className="fg" cx="48" cy="48" r="42" strokeDasharray={2 * Math.PI * 42} strokeDashoffset={2 * Math.PI * 42 * (1 - sosCount / SOS_COUNTDOWN)} />
+              </svg>
+              {sosCount}
+            </div>
             <h2>Sending SOS alert</h2>
             <p>{members.length - 1 === 1 ? 'The other member' : `All ${members.length - 1} other members`} of <b>{snap.group.name}</b> will be alerted with {myPos ? 'your current location' : 'your status (location unavailable)'} in {sosCount} second{sosCount === 1 ? '' : 's'}.</p>
-            <div className="row center">
+            <div className="actions">
+              <button className="btn lg" onClick={() => setSosCount(null)} autoFocus>Cancel</button>
               <button className="btn danger lg" onClick={sendSOS}><Siren size={17} /> Send now</button>
-              <button className="btn lg" onClick={() => setSosCount(null)}>Cancel</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
+
+      {inviteOpen && (
+        <Modal onClose={() => setInviteOpen(false)} label="Invite members">
+          <button className="icon-btn m-close" onClick={() => setInviteOpen(false)} aria-label="Close"><X size={18} /></button>
+          <span className="m-icon"><UserPlus size={26} /></span>
+          <h2>Invite to {snap.group.name}</h2>
+          <p>Share this code. Family members choose <b>Join a circle</b> and enter it.</p>
+          <div className="invite-code" aria-label={`Invite code ${snap.group.invite_code}`}>
+            {snap.group.invite_code.split('').map((c, i) => <span key={i}>{c}</span>)}
+          </div>
+          <div className="actions">
+            <button className="btn lg" onClick={copyCode}>{copied ? <><Check size={17} /> Copied</> : <><Copy size={17} /> Copy code</>}</button>
+            {canShare && <button className="btn primary lg" onClick={shareCode}><Share2 size={17} /> Share</button>}
+          </div>
+        </Modal>
+      )}
+
+      {confirmOpts && <ConfirmDialog {...confirmOpts} onCancel={() => setConfirmOpts(null)} />}
     </div>
   );
 }
